@@ -1,0 +1,38 @@
+name: Actualizar precios y publicar Echo Show
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Obtener archivos
+        uses: actions/checkout@v4
+      - name: Preparar Node (en servidores de GitHub)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Descargar precios indicativos NL
+        run: node scripts/update-prices.mjs
+      - name: Configurar GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Preparar sitio
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      - name: Publicar sitio
+        id: deployment
+        uses: actions/deploy-pages@v4

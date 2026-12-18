@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#07172a">
+  <meta name="color-scheme" content="dark">
+  <title>Electricidad NL · Echo Show 8</title>
+  <style>
+    :root { font-family: Arial, Helvetica, sans-serif; color:#e9f4ff; background:#07172a; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:linear-gradient(150deg,#07172a,#0f2841); min-height:100vh; }
+    main { width:100%; max-width:1080px; margin:auto; padding:17px 22px 14px; }
+    .top { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+    .brand {font-size:17px;font-weight:750;letter-spacing:.1px;}
+    .brand span{color:#38eac2}
+    .chip {border:1px solid #42617b;border-radius:24px;padding:6px 10px;color:#bed4e2;font-size:12px;white-space:nowrap;}
+    .chip.good{color:#6cf3c4;border-color:#387866}.chip.bad{color:#ffbf90;border-color:#9c6048}
+    .summary {display:grid;grid-template-columns:1.25fr 1fr; gap:13px; margin-top:13px;}
+    .panel{background:#102c47;border:1px solid #224663;border-radius:17px;padding:16px 18px;min-width:0;}
+    .label{font-size:13px;color:#b2ccdc;letter-spacing:.3px}
+    .price{font-size:clamp(42px,7.5vw,73px);font-weight:800;letter-spacing:-2px;line-height:1.2;margin-top:7px;}
+    .unit {font-size:clamp(16px,2.4vw,22px);font-weight:500;color:#acd2df;letter-spacing:0}
+    .cheapest{font-size:clamp(31px,5vw,52px);font-weight:800;color:#6af1bc;line-height:1.25;margin-top:8px;}
+    .sub{color:#b6cfdb;font-size:13px;margin-top:5px;line-height:1.3}
+    .graph {margin-top:13px;padding:12px 15px 10px;}
+    .graphbar{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:5px;}
+    h1 {font-size:16px;margin:0;font-weight:700;}
+    .legend{color:#aec9d9;font-size:12px;}
+    #chart{display:block;width:100%;height:clamp(116px,24vh,220px);overflow:visible}
+    #chart text{fill:#a9c5d6;font-size:11px}
+    #chart .grid{stroke:#31506a;stroke-dasharray:3 5;stroke-width:1}
+    #chart .axis{stroke:#507189;stroke-width:1}
+    .foot{display:flex;justify-content:space-between;gap:10px;margin:9px 2px 0;flex-wrap:wrap;font-size:11px;line-height:1.5;color:#a7bcca;}
+    .foot a{color:#7edddd;}
+    #message{color:#ffd39c;min-height:16px}
+    button{background:#244a65;color:#eaffff;border:1px solid #49758c;border-radius:9px;padding:7px 12px;font-size:12px;cursor:pointer}
+    button:focus{outline:2px solid #6af1bc}
+    @media(max-width:570px){main{padding:12px}.summary{grid-template-columns:1fr 1fr;gap:8px}.panel{padding:11px 12px}.price{font-size:40px;letter-spacing:-1px}.cheapest{font-size:32px}.label{font-size:12px}.sub{font-size:11px}.foot{font-size:10px}.brand{font-size:14px}.chip{font-size:10px}.graph{padding:10px 9px}}
+    @media(max-width:370px){.summary{grid-template-columns:1fr}.price{font-size:42px}.cheapest{font-size:37px}}
+  </style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <div class="brand"><span>⚡</span> Electricidad NL <span>·</span> Echo Show</div>
+    <div class="chip" id="status" role="status" aria-live="polite">Cargando precios…</div>
+  </header>
+  <section class="summary" aria-label="Resumen de electricidad">
+    <div class="panel">
+      <div class="label">PRECIO AHORA</div>
+      <div class="price"><span id="current">—</span> <span class="unit">ct/kWh</span></div>
+      <div class="sub" id="current-time">Hora de Países Bajos</div>
+    </div>
+    <div class="panel">
+      <div class="label">MÁS BARATO · PRÓXIMAS 6 H</div>
+      <div class="cheapest"><span id="cheap">—</span> <span class="unit">ct/kWh</span></div>
+      <div class="sub" id="cheap-time">Pendiente de datos</div>
+    </div>
+  </section>
+  <section class="panel graph" aria-label="Precios de las próximas 12 horas">
+    <div class="graphbar"><h1>Próximas 12 horas</h1><span class="legend">Precios orientativos · 🇳🇱</span></div>
+    <svg id="chart" role="img" aria-label="Gráfico de precios de electricidad de las próximas 12 horas" viewBox="0 0 780 165" preserveAspectRatio="none">
+      <text x="390" y="90" text-anchor="middle">Esperando datos actualizados…</text>
+    </svg>
+  </section>
+  <footer class="foot">
+    <div><span id="updated">Sin actualización</span> · <span id="source">Datos: Dynamisch Tarief / ENTSO-E</span></div>
+    <div><button id="refresh" type="button">Actualizar</button> · <a href="https://www.dynamisch-tarief.nl/stroomprijs/api" target="_blank" rel="noopener">Fuente</a></div>
+    <div style="width:100%">No es la tarifa contractual de Zonneplan. Incluye impuestos y recargos medios estimados; tu factura puede diferir. Silk puede cerrarse automáticamente.</div>
+    <div id="message" aria-live="polite"></div>
+  </footer>
+</main>
+<script>
+(function(){
+  'use strict';
+  var zone='Europe/Amsterdam';
+  var el=function(id){return document.getElementById(id)};
+  var state={rows:[],updatedAt:null,source:''};
+  var MAX_AGE=45*60*1000;
+  var currency=function(v){return (v*100).toLocaleString('es-ES',{minimumFractionDigits:1,maximumFractionDigits:2})};
+  var time=function(ms){return new Intl.DateTimeFormat('es-ES',{timeZone:zone,hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(ms))};
+  var dateTime=function(ms){return new Intl.DateTimeFormat('es-ES',{timeZone:zone,day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(ms))};
+  function normalize(doc){
+    if(!doc || !Array.isArray(doc.prices)) return null;
+    var rows=doc.prices.filter(function(p){return p&&typeof p.price==='number'&&Number.isFinite(p.price);}).map(function(p){return {from:Date.parse(p.from),till:Date.parse(p.till),price:p.price};}).filter(function(p){return Number.isFinite(p.from)&&Number.isFinite(p.till)&&p.till>p.from&&p.till-p.from<=7200000&&p.price>=-5&&p.price<=20;});
+    rows.sort(function(a,b){return a.from-b.from});
+    var distinct=[];var seen={};rows.forEach(function(p){if(!seen[p.from]){seen[p.from]=true;distinct.push(p)}});
+    if(!distinct.length)return null;
+    return {rows:distinct,updatedAt:Date.parse(doc.updatedAt||doc.generatedAt||'')||null,source:doc.source||'Dynamisch Tarief / ENTSO-E'};
+  }
+  function setStatus(text,css){el('status').textContent=text;el('status').className='chip '+css}
+  function clearChart(msg){var svg=el('chart');while(svg.firstChild)svg.removeChild(svg.firstChild);addText(svg,390,90,msg,'middle')}
+  function node(svg,tag,attrs){var n=document.createElementNS('http://www.w3.org/2000/svg',tag);Object.keys(attrs).forEach(function(k){n.setAttribute(k,String(attrs[k]))});svg.appendChild(n);return n}
+  function addText(svg,x,y,txt,anchor){var n=node(svg,'text',{x:x,y:y,'text-anchor':anchor||'start'});n.textContent=txt;return n}
+  function chart(rows,now){
+    var starts=rows.filter(function(p){return p.till>now&&p.from<now+12*3600000});
+    if(!starts.length){clearChart('No hay precios para las próximas horas');return}
+    var svg=el('chart');while(svg.firstChild)svg.removeChild(svg.firstChild);
+    var min=Math.min(0,Math.min.apply(null,starts.map(function(p){return p.price*100})));var max=Math.max(1,Math.max.apply(null,starts.map(function(p){return p.price*100})));
+    var bottom=134,top=16,left=34,right=767,zero=bottom-(0-min)/(max-min)*(bottom-top);
+    [0,.5,1].forEach(function(frac){var v=min+(max-min)*frac;var y=bottom-frac*(bottom-top);node(svg,'line',{x1:left,y1:y,x2:right,y2:y,class:'grid'});addText(svg,29,y+4,v.toFixed(0),'end')});
+    node(svg,'line',{x1:left,y1:zero,x2:right,y2:zero,class:'axis'});
+    var start=now,end=now+12*3600000;
+    var best=Math.min.apply(null,starts.map(function(p){return p.price}));
+    starts.forEach(function(p){var a=Math.max(p.from,start),b=Math.min(p.till,end);if(b<=a)return;var x=left+(a-start)/(end-start)*(right-left);var width=Math.max(1,(b-a)/(end-start)*(right-left)-1);var y=bottom-(p.price*100-min)/(max-min)*(bottom-top);var hi=Math.abs(p.price-best)<0.00001;node(svg,'rect',{x:x,y:Math.min(y,zero),width:width,height:Math.max(1,Math.abs(zero-y)),rx:1,fill:hi?'#65efb4':'#55aee5'});});
+    for(var h=0;h<=12;h+=3){var x=left+h/12*(right-left);addText(svg,x,156,time(now+h*3600000),h===0?'start':h===12?'end':'middle')}
+  }
+  function render(){
+    var now=Date.now(),rows=state.rows,active=rows.find(function(p){return p.from<=now&&now<p.till});
+    // A scheduled job can stop for days; never present old prices as current.
+    var fresh=rows.length&&active&&(!state.updatedAt||now-state.updatedAt<MAX_AGE)&&state.updatedAt!==null;
+    if(fresh){
+      el('current').textContent=currency(active.price);
+      el('current-time').textContent=time(active.from)+'–'+time(active.till)+' · Países Bajos';
+      setStatus('● Precios disponibles','good');
+    } else {
+      el('current').textContent='—';el('current-time').textContent='Precio actual no disponible';
+      setStatus('● Sin datos recientes','bad');
+    }
+    var coming=fresh?rows.filter(function(p){return p.from>=now-3600000&&p.till>now&&p.from<now+6*3600000}):[];
+    var cheap=coming.reduce(function(best,p){return !best||p.price<best.price?p:best},null);
+    el('cheap').textContent=cheap?currency(cheap.price):'—';
+    el('cheap-time').textContent=cheap?dateTime(cheap.from)+'–'+time(cheap.till):'Sin previsión reciente';
+    if(fresh)chart(rows,now);else clearChart('Sin previsión reciente · vuelve a actualizar');
+    el('updated').textContent=state.updatedAt?'Actualizado: '+dateTime(state.updatedAt):'Sin actualización';
+    el('source').textContent='Fuente: '+state.source;
+  }
+  function request(url){return fetch(url,{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json()})}
+  function load(){
+    el('message').textContent='';
+    return request('data/prices.json?v='+Date.now()).then(function(doc){var data=normalize(doc);if(!data)throw Error('Datos vacíos');state=data;render();
+      // If site data is obsolete, try the live API directly; CORS may prohibit this, so do not depend on it.
+      if(!state.updatedAt||Date.now()-state.updatedAt>MAX_AGE)throw Error('Datos no recientes');
+    }).catch(function(){return request('https://www.dynamisch-tarief.nl/api/stroom/kwartierprijzen?uren=36').then(function(doc){doc.updatedAt=new Date().toISOString();var data=normalize(doc);if(!data)throw Error('Datos vacíos');state=data;render()}).catch(function(){render();el('message').textContent='Sin conexión a precios recientes. Comprueba que GitHub Actions se haya ejecutado.'})});
+  }
+  el('refresh').addEventListener('click',load);
+  load();setInterval(load,5*60*1000);setInterval(render,30*1000);
+})();
+</script>
+</body>
+</html>
